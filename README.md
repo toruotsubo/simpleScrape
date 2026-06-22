@@ -1,0 +1,96 @@
+# Web HTML Simplifier (`simple_scrape`)
+
+[![Flutter](https://img.shields.io/badge/Flutter-%2302569B.svg?style=flat&logo=Flutter&logoColor=white)](https://flutter.dev)
+[![Dart](https://img.shields.io/badge/dart-%230175C2.svg?style=flat&logo=dart&logoColor=white)](https://dart.dev)
+[![Platform: Desktop](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey.svg)](#)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
+A lightweight and efficient Flutter desktop tool for recursively crawling websites, stripping bloated HTML overhead (CSS, JS, comments, and non-essential attributes), downloading referenced images, and saving pages locally for clean offline reading or text analysis.
+
+---
+
+## 📌 Features
+
+- 🕷️ **Recursive Crawling**: Crawls inside the target domain recursively, finding links dynamically from a specified URL.
+- 🧹 **HTML Sanitization & Cleansing**:
+  - Automatically strips heavy elements like `<script>`, `<style>`, `<iframe>`, `<noscript>`, and `<svg>`.
+  - Removes DOM comments.
+  - Clears all bloating HTML attributes (like classes, inline styles, IDs) except for essential routing/resource attributes (`href` and `src`).
+- 🖼️ **Local Image Downloader**: Pulls images inside the target domain and maps their paths in the sanitized HTML to local relative paths.
+- 📝 **UTF-8 Auto-Encoding**: Ensures that target page text decodes cleanly without encoding corruption.
+- 📂 **Target Folder Selection**: Clean directory picker so you can organize your outputs exactly where you want.
+- 📊 **Real-time Status Log**: Interactive console UI tracking crawl logs, successes, and warning lists for failed images.
+
+---
+
+## ⚙️ Getting Started
+
+### Prerequisites
+
+- Flutter SDK (Desktop support enabled)
+  - For Windows: Visual Studio with desktop development workload.
+  - For macOS: Xcode configured.
+
+### Installation & Run
+
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/your-username/simple_scrape.git
+   cd simple_scrape
+   ```
+
+2. Fetch packages and dependencies:
+   ```bash
+   flutter pub get
+   ```
+
+3. Run the desktop application:
+   - **Windows**:
+     ```bash
+     flutter run -d windows
+     ```
+   - **macOS**:
+     ```bash
+     flutter run -d macos
+     ```
+
+> [!NOTE]
+> Web builds (Chrome, Edge, etc.) are unsupported due to local filesystem write restrictions.
+
+---
+
+## 🚀 How to Use
+
+1. Enter your starting target URL (e.g. `https://example.com`).
+2. Click on **Select Folder** (フォルダ選択) and choose the destination folder on your machine.
+3. Click on **Start Saving** (保存を開始する) to begin the sanitization pipeline.
+4. Watch the status window. Once complete, you will find clean offline mirror folders with all assets inside.
+
+---
+
+## 📂 Project Structure
+
+```text
+simple_scrape/
+├── lib/
+│   └── main.dart          # Main application logic (UI & Crawler/Parser)
+├── pubspec.yaml           # Flutter configuration & dependencies
+├── GEMINI_MEMO.md         # Original Japanese development notes & memo
+└── README.md              # GitHub Repository README
+```
+
+---
+
+## 🗺️ Roadmap & Future Enhancements
+
+- [ ] **Multi-threaded Downloading**: Speed up extraction workflows via parallel requests.
+- [ ] **Targeted Scraping / Selectors**: Narrow crawler targets down to specific containers (e.g., `<article>`, `#content`).
+- [ ] **Asset Deduplication**: Cache shared assets to avoid downloading duplicate images.
+- [ ] **Archive & Export**: Compress local archives directly to `.zip`.
+
+---
+
+## 📄 Documentation & License
+
+- Original Japanese memo: [GEMINI_MEMO.md](./GEMINI_MEMO.md)
+- This project is open for personal use and modification under the MIT License.
