@@ -33,14 +33,27 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final TextEditingController _urlController = TextEditingController(text: 'https://example.com');
+  final TextEditingController _chatGptApiKeyController = TextEditingController();
+  final TextEditingController _geminiApiKeyController = TextEditingController();
   String? _selectedDirectory;
   bool _isCrawling = false;
   bool _saveImagesLocally = true;
+  bool _generateJsonFromHtml = false;
+  String _selectedAiService = 'ChatGPT';
   String _statusMessage = '設定を完了して開始してください。';
 
   final Set<String> _visitedUrls = {};
   final List<String> _failedImages = [];
+  final List<String> _failedAiConversions = [];
   late String _baseDomain;
+
+  @override
+  void dispose() {
+    _urlController.dispose();
+    _chatGptApiKeyController.dispose();
+    _geminiApiKeyController.dispose();
+    super.dispose();
+  }
 
   // 1. 保存先フォルダを選択するダイアログ
   Future<void> _pickDirectory() async {
@@ -168,6 +181,165 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  // HTMLからMarkdownを生成する
+  String _htmlToMarkdown(dom.Document document) {
+    var body = document.body;
+    if (body == null) return '';
+    String md = _convertToMarkdown(body);
+    
+    // 不要な連続スペースや連続改行のトリミング・規格化
+    md = md.replaceAll(RegExp(r' +'), ' ');
+    md = md.replaceAll(RegExp(r'\n +'), '\n');
+    md = md.replaceAll(RegExp(r' +\n'), '\n');
+    md = md.replaceAll(RegExp(r'\n{3,}'), '\n\n');
+    return md.trim();
+  }
+
+  // ノードを再帰的にMarkdown表現に変換する
+  String _convertToMarkdown(dom.Node node) {
+    if (node is dom.Text) {
+      String text = node.text;
+      if (text.trim().isEmpty) {
+        return ' ';
+      }
+      return text.replaceAll(RegExp(r'\s+'), ' ');
+    }
+    if (node is! dom.Element) {
+      return '';
+    }
+
+    var element = node;
+    var tagName = element.localName;
+
+    var childrenMarkdown = '';
+    for (var child in element.nodes) {
+      childrenMarkdown += _convertToMarkdown(child);
+    }
+
+    childrenMarkdown = childrenMarkdown.replaceAll(RegExp(r' +'), ' ');
+
+    switch (tagName) {
+      case 'h1':
+        return '\n# ${childrenMarkdown.trim()}\n';
+      case 'h2':
+        return '\n## ${childrenMarkdown.trim()}\n';
+      case 'h3':
+        return '\n### ${childrenMarkdown.trim()}\n';
+      case 'h4':
+        return '\n#### ${childrenMarkdown.trim()}\n';
+      case 'h5':
+        return '\n##### ${childrenMarkdown.trim()}\n';
+      case 'h6':
+        return '\n###### ${childrenMarkdown.trim()}\n';
+      case 'p':
+        return '\n${childrenMarkdown.trim()}\n';
+      case 'br':
+        return '\n';
+      case 'strong':
+      case 'b':
+        var content = childrenMarkdown.trim();
+        return content.isEmpty ? '' : '**$content**';
+      case 'em':
+      case 'i':
+        var content = childrenMarkdown.trim();
+        return content.isEmpty ? '' : '*$content*';
+      case 'a':
+        var href = element.attributes['href'] ?? '';
+        var text = childrenMarkdown.trim();
+        if (text.isEmpty && href.isEmpty) return '';
+        if (href.isEmpty) return text;
+        return '[$text]($href)';
+      case 'img':
+        var src = element.attributes['src'] ?? '';
+        var alt = element.attributes['alt'] ?? '';
+        return '![${alt.trim()}]($src)';
+      case 'li':
+        return '\n- ${childrenMarkdown.trim()}';
+      case 'ul':
+      case 'ol':
+        return '\n$childrenMarkdown\n';
+      case 'div':
+        return '\n$childrenMarkdown\n';
+      case 'head':
+      case 'style':
+      case 'script':
+      case 'meta':
+      case 'title':
+        return '';
+      default:
+        return childrenMarkdown;
+    }
+  }
+
+  // AIを使用してMarkdownをJSONに変換する
+  Future<String> _generateJsonWithAi(String markdown) async {
+    final apiKey = _selectedAiService == 'ChatGPT'
+        ? _chatGptApiKeyController.text.trim()
+        : _geminiApiKeyController.text.trim();
+
+    final systemPrompt = "Convert the following Markdown text of a webpage into a structured JSON object. "
+        "The JSON should contain: "
+        "1. 'title': The main title of the page. "
+        "2. 'summary': A brief summary of the content. "
+        "3. 'sections': A list of sections, each having 'heading' and 'content' (or key details/lists). "
+        "Output ONLY the raw JSON structure, without any markdown formatting wrappers (like ```json).";
+
+    final prompt = "$systemPrompt\n\nMarkdown Content:\n$markdown";
+
+    if (_selectedAiService == 'ChatGPT') {
+      final response = await http.post(
+        Uri.parse('https://api.openai.com/v1/chat/completions'),
+        headers: {
+          'Authorization': 'Bearer $apiKey',
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+        body: jsonEncode({
+          'model': 'gpt-5.4-nano',
+          'messages': [
+            {'role': 'user', 'content': prompt}
+          ],
+          'response_format': {'type': 'json_object'},
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(utf8.decode(response.bodyBytes));
+        final content = data['choices'][0]['message']['content'] as String;
+        return content;
+      } else {
+        throw Exception('ChatGPT API error (Status: ${response.statusCode}): ${response.body}');
+      }
+    } else {
+      // Gemini
+      final response = await http.post(
+        Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=$apiKey'),
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+        body: jsonEncode({
+          'contents': [
+            {
+              'parts': [
+                {'text': prompt}
+              ]
+            }
+          ],
+          'generationConfig': {
+            'responseMimeType': 'application/json',
+          },
+        }),
+      );
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(utf8.decode(response.bodyBytes));
+        final content = data['candidates'][0]['content']['parts'][0]['text'] as String;
+        return content;
+      } else {
+        throw Exception('Gemini API error (Status: ${response.statusCode}): ${response.body}');
+      }
+    }
+  }
+
   // 3. 安全なファイル名を生成
   String _generateFilePath(String url, {bool isHtml = true}) {
     Uri uri = Uri.parse(url);
@@ -204,6 +376,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _statusMessage = 'クロールを開始します...';
       _visitedUrls.clear();
       _failedImages.clear();
+      _failedAiConversions.clear();
     });
 
     try {
@@ -293,6 +466,28 @@ class _HomeScreenState extends State<HomeScreen> {
           final file = File(htmlSavePath);
           await file.parent.create(recursive: true);
           await file.writeAsString(cleanHtml);
+
+          // HTMLからMarkdownを生成して保存（オプション）
+          if (_generateJsonFromHtml) {
+            String markdown = _htmlToMarkdown(document);
+            String mdSavePath = p.setExtension(htmlSavePath, '.md');
+            final mdFile = File(mdSavePath);
+            await mdFile.parent.create(recursive: true);
+            await mdFile.writeAsString(markdown);
+
+            // AIにMarkdownを渡してJSON化して保存
+            try {
+              setState(() => _statusMessage = 'AIでJSON変換中: $currentUrl');
+              String jsonContent = await _generateJsonWithAi(markdown);
+              String jsonSavePath = p.setExtension(htmlSavePath, '.json');
+              final jsonFile = File(jsonSavePath);
+              await jsonFile.parent.create(recursive: true);
+              await jsonFile.writeAsString(jsonContent);
+            } catch (aiError) {
+              print('AI JSON変換エラー: $aiError');
+              _failedAiConversions.add('$currentUrl: $aiError');
+            }
+          }
         }
       }
       setState(() {
@@ -300,6 +495,9 @@ class _HomeScreenState extends State<HomeScreen> {
         String summary = 'すべてのページの保存が完了しました。（計 ${_visitedUrls.length} ページ）';
         if (_failedImages.isNotEmpty) {
           summary += '\n\n【画像ダウンロード失敗: ${_failedImages.length}件】\n' + _failedImages.join('\n');
+        }
+        if (_failedAiConversions.isNotEmpty) {
+          summary += '\n\n【AI JSON変換失敗: ${_failedAiConversions.length}件】\n' + _failedAiConversions.join('\n');
         }
         _statusMessage = summary;
       });
@@ -309,6 +507,20 @@ class _HomeScreenState extends State<HomeScreen> {
         _statusMessage = 'エラーが発生しました: $e';
       });
     }
+  }
+
+  bool get _isStartButtonDisabled {
+    if (_isCrawling) return false;
+    if (_urlController.text.trim().isEmpty) return true;
+    if (_selectedDirectory == null || _selectedDirectory!.isEmpty) return true;
+    if (_generateJsonFromHtml) {
+      if (_selectedAiService == 'ChatGPT') {
+        return _chatGptApiKeyController.text.trim().isEmpty;
+      } else if (_selectedAiService == 'Gemini') {
+        return _geminiApiKeyController.text.trim().isEmpty;
+      }
+    }
+    return false;
   }
 
   @override
@@ -329,6 +541,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 hintText: 'https://example.com',
               ),
               enabled: !_isCrawling,
+              onChanged: (text) => setState(() {}),
             ),
             const SizedBox(height: 16),
 
@@ -377,13 +590,113 @@ class _HomeScreenState extends State<HomeScreen> {
                 secondary: const Icon(Icons.image, color: Colors.blue),
               ),
             ),
+            const SizedBox(height: 12),
+
+            // HTMLからJSONを生成するオプション
+            Card(
+              elevation: 0,
+              color: const Color.fromRGBO(76, 175, 80, 0.05),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: const BorderSide(color: Color.fromRGBO(76, 175, 80, 0.2)),
+              ),
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    title: const Text(
+                      'HTMLからJSONを生成する',
+                      style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blueGrey),
+                    ),
+                    subtitle: const Text('HTMLファイルと並行して、JSONデータをAIを利用して生成します'),
+                    value: _generateJsonFromHtml,
+                    onChanged: _isCrawling
+                        ? null
+                        : (bool value) {
+                            setState(() {
+                              _generateJsonFromHtml = value;
+                            });
+                          },
+                    secondary: const Icon(Icons.code, color: Colors.green),
+                  ),
+                  if (_generateJsonFromHtml) ...[
+                    const Divider(height: 1, indent: 16, endIndent: 16),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.psychology, color: Colors.green),
+                              const SizedBox(width: 16),
+                              const Text(
+                                '使用するAIサービス:',
+                                style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blueGrey),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: DropdownButtonHideUnderline(
+                                  child: DropdownButton<String>(
+                                    value: _selectedAiService,
+                                    isExpanded: true,
+                                    icon: const Icon(Icons.arrow_drop_down, color: Colors.green),
+                                    items: const [
+                                      DropdownMenuItem(
+                                        value: 'ChatGPT',
+                                        child: Text('ChatGPT'),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 'Gemini',
+                                        child: Text('Gemini'),
+                                      ),
+                                    ],
+                                    onChanged: _isCrawling
+                                        ? null
+                                        : (String? newValue) {
+                                            if (newValue != null) {
+                                              setState(() {
+                                                _selectedAiService = newValue;
+                                              });
+                                            }
+                                          },
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _selectedAiService == 'ChatGPT'
+                                ? _chatGptApiKeyController
+                                : _geminiApiKeyController,
+                            decoration: InputDecoration(
+                              labelText: '$_selectedAiService API キー',
+                              border: const OutlineInputBorder(),
+                              hintText: _selectedAiService == 'ChatGPT'
+                                  ? 'sk-...'
+                                  : 'AIzaSy...',
+                              prefixIcon: const Icon(Icons.key, color: Colors.green),
+                            ),
+                            obscureText: true,
+                            enabled: !_isCrawling,
+                            onChanged: (text) => setState(() {}),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
             const SizedBox(height: 24),
 
             // 実行 / 停止ボタン
             ElevatedButton(
-              onPressed: _isCrawling
-                ? () => setState(() { _isCrawling = false; _statusMessage = '停止中...'; })
-                : _startCrawl,
+              onPressed: _isStartButtonDisabled
+                  ? null
+                  : (_isCrawling
+                      ? () => setState(() { _isCrawling = false; _statusMessage = '停止中...'; })
+                      : _startCrawl),
               style: ElevatedButton.styleFrom(
                 backgroundColor: _isCrawling ? Colors.red : Colors.blue,
                 foregroundColor: Colors.white,

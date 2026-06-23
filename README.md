@@ -21,7 +21,8 @@ A lightweight and efficient Flutter desktop tool for recursively crawling websit
 - 🖼️ **Optional Image Downloader**: Toggles local image saving.
   - *Enabled*: Pulls images inside the target domain and maps their paths in the sanitized HTML to local relative paths.
   - *Disabled*: Automatically rewrites relative image paths into absolute web URLs to ensure they display properly.
-- 📝 **UTF-8 Auto-Encoding**: Ensures that target page text decodes cleanly without encoding corruption.
+- 🤖 **HTML-to-JSON AI Generation**: Option to convert clean HTML pages into Markdown (`.md`) files and then query ChatGPT (`gpt-5.4-nano`) or Gemini (`gemini-flash-lite-latest`) via their APIs to generate highly structured JSON content (`.json`) containing title, summary, and sections. Includes custom API key inputs.
+- 🔤 **UTF-8 Auto-Encoding**: Ensures that target page text decodes cleanly without encoding corruption.
 - 📂 **Target Folder Selection**: Clean directory picker so you can organize your outputs exactly where you want.
 - 📊 **Real-time Status Log**: Interactive console UI tracking crawl logs, successes, and warning lists for failed images.
 
