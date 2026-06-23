@@ -11,12 +11,16 @@ A lightweight and efficient Flutter desktop tool for recursively crawling websit
 
 ## 📌 Features
 
-- 🕷️ **Recursive Crawling**: Crawls inside the target domain recursively, finding links dynamically from a specified URL.
+- 🕷️ **Recursive Crawling & Link Resolution**: Crawls inside the target domain recursively. Resolves relative paths using the current page's URL to prevent missing pages in nested directories.
 - 🧹 **HTML Sanitization & Cleansing**:
-  - Automatically strips heavy elements like `<script>`, `<style>`, `<iframe>`, `<noscript>`, and `<svg>`.
+  - Strips heavy tags (`<script>`, `<style>`, `<iframe>`, `<noscript>`, `<svg>`, `<video>`, `<audio>`, etc.).
+  - Extracts and preserves underlying `<img>` tags before stripping parent `<picture>` tags.
+  - Recursively removes empty `<div>` tags and strips blank lines to produce a highly compact HTML output.
   - Removes DOM comments.
   - Clears all bloating HTML attributes (like classes, inline styles, IDs) except for essential routing/resource attributes (`href` and `src`).
-- 🖼️ **Local Image Downloader**: Pulls images inside the target domain and maps their paths in the sanitized HTML to local relative paths.
+- 🖼️ **Optional Image Downloader**: Toggles local image saving.
+  - *Enabled*: Pulls images inside the target domain and maps their paths in the sanitized HTML to local relative paths.
+  - *Disabled*: Automatically rewrites relative image paths into absolute web URLs to ensure they display properly.
 - 📝 **UTF-8 Auto-Encoding**: Ensures that target page text decodes cleanly without encoding corruption.
 - 📂 **Target Folder Selection**: Clean directory picker so you can organize your outputs exactly where you want.
 - 📊 **Real-time Status Log**: Interactive console UI tracking crawl logs, successes, and warning lists for failed images.
@@ -63,8 +67,9 @@ A lightweight and efficient Flutter desktop tool for recursively crawling websit
 
 1. Enter your starting target URL (e.g. `https://example.com`).
 2. Click on **Select Folder** (フォルダ選択) and choose the destination folder on your machine.
-3. Click on **Start Saving** (保存を開始する) to begin the sanitization pipeline.
-4. Watch the status window. Once complete, you will find clean offline mirror folders with all assets inside.
+3. Toggle the **Save Images Locally** option if you want to download target images or prefer absolute web URLs.
+4. Click on **Start Saving** (保存を開始する) to begin the sanitization pipeline.
+5. Watch the status window. Once complete, you will find clean offline mirror folders with all assets inside.
 
 ---
 
