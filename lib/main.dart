@@ -282,7 +282,8 @@ class _HomeScreenState extends State<HomeScreen> {
         "1. 'title': The main title of the page. "
         "2. 'summary': A brief summary of the content. "
         "3. 'sections': A list of sections, each having 'heading' and 'content' (or key details/lists). "
-        "Output ONLY the raw JSON structure, without any markdown formatting wrappers (like ```json).";
+        "Output ONLY the raw JSON structure, without any markdown formatting wrappers (like ```json). "
+        "CRITICAL: Do NOT translate the content. Keep all text in the original language.";
 
     final prompt = "$systemPrompt\n\nMarkdown Content:\n$markdown";
 
@@ -334,6 +335,8 @@ class _HomeScreenState extends State<HomeScreen> {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
         final content = data['candidates'][0]['content']['parts'][0]['text'] as String;
         return content;
+      } else if (response.statusCode == 429) {
+        throw GeminiRateLimitException('Gemini API Rate Limit Exceeded (429)');
       } else {
         throw Exception('Gemini API error (Status: ${response.statusCode}): ${response.body}');
       }
@@ -476,20 +479,49 @@ class _HomeScreenState extends State<HomeScreen> {
             await mdFile.writeAsString(markdown);
 
             // AIにMarkdownを渡してJSON化して保存
-            try {
-              setState(() => _statusMessage = 'AIでJSON変換中: $currentUrl');
-              String jsonContent = await _generateJsonWithAi(markdown);
-              String jsonSavePath = p.setExtension(htmlSavePath, '.json');
-              final jsonFile = File(jsonSavePath);
-              await jsonFile.parent.create(recursive: true);
-              await jsonFile.writeAsString(jsonContent);
-            } catch (aiError) {
-              print('AI JSON変換エラー: $aiError');
-              _failedAiConversions.add('$currentUrl: $aiError');
+            bool isSuccess = false;
+            while (!isSuccess && _isCrawling) {
+              try {
+                setState(() => _statusMessage = 'AIでJSON変換中: $currentUrl');
+                String jsonContent = await _generateJsonWithAi(markdown);
+                String jsonSavePath = p.setExtension(htmlSavePath, '.json');
+                final jsonFile = File(jsonSavePath);
+                await jsonFile.parent.create(recursive: true);
+                await jsonFile.writeAsString(jsonContent);
+                isSuccess = true;
+              } on GeminiRateLimitException catch (rateLimitError) {
+                print('Gemini 429検知: $rateLimitError');
+                for (int i = 60; i > 0; i--) {
+                  if (!_isCrawling) break;
+                  setState(() => _statusMessage = 'Gemini API制限(429)のため待機中... 再試行まであと $i 秒\nURL: $currentUrl');
+                  await Future.delayed(const Duration(seconds: 1));
+                }
+              } catch (aiError) {
+                print('AI JSON変換エラー: $aiError');
+                final errorMessage = aiError.toString().split('\n').first;
+                _failedAiConversions.add('- $currentUrl\n  (エラー: $errorMessage)');
+                isSuccess = true;
+              }
             }
           }
         }
       }
+
+      // ログファイルの作成
+      if (_failedAiConversions.isNotEmpty && _selectedDirectory != null) {
+        try {
+          final logFile = File(p.join(_selectedDirectory!, 'failed_json_conversions.txt'));
+          await logFile.parent.create(recursive: true);
+          await logFile.writeAsString(
+            '【AI JSON変換失敗リスト】\n'
+            '生成日時: ${DateTime.now().toIso8601String()}\n\n'
+            '${_failedAiConversions.join('\n\n')}'
+          );
+        } catch (e) {
+          print('エラーログの書き出しに失敗しました: $e');
+        }
+      }
+
       setState(() {
         _isCrawling = false;
         String summary = 'すべてのページの保存が完了しました。（計 ${_visitedUrls.length} ページ）';
@@ -498,6 +530,7 @@ class _HomeScreenState extends State<HomeScreen> {
         }
         if (_failedAiConversions.isNotEmpty) {
           summary += '\n\n【AI JSON変換失敗: ${_failedAiConversions.length}件】\n' + _failedAiConversions.join('\n');
+          summary += '\n\n※ 詳細は保存先フォルダの failed_json_conversions.txt をご確認ください。';
         }
         _statusMessage = summary;
       });
@@ -729,4 +762,11 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+}
+
+class GeminiRateLimitException implements Exception {
+  final String message;
+  GeminiRateLimitException(this.message);
+  @override
+  String toString() => message;
 }
