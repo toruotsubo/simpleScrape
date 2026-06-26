@@ -101,7 +101,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     // 削除対象の不要タグ一覧
     List<String> ignoredTags = [
-      'script', 'style', 'iframe', 'noscript', 'svg', 'video', 'audio', 'header', 'footer', 'nav', 'meta', 'link'
+      'script', 'style', 'iframe', 'noscript', 'svg', 'video', 'audio', 'footer', 'nav', 'meta', 'link'
     ];
 
     // 不要タグの完全削除
@@ -109,6 +109,51 @@ class _HomeScreenState extends State<HomeScreen> {
       var elements = document.getElementsByTagName(tagName);
       for (var i = elements.length - 1; i >= 0; i--) {
         elements[i].remove();
+      }
+    }
+
+    // headerタグの処理
+    var headerElements = document.getElementsByTagName('header');
+    for (var i = headerElements.length - 1; i >= 0; i--) {
+      var header = headerElements[i];
+      var hElements = <dom.Element>[];
+      for (var descendant in header.querySelectorAll('*')) {
+        var name = descendant.localName;
+        if (name != null &&
+            name.length == 2 &&
+            name.startsWith('h') &&
+            '123456'.contains(name[1])) {
+          hElements.add(descendant);
+        }
+      }
+
+      if (hElements.isNotEmpty) {
+        // hタグ以外の全子孫タグを削除し、自身をdivタグに変更。
+        // hタグを退避させるために、親から切り離す。
+        for (var h in hElements) {
+          h.remove();
+        }
+
+        // 新しい div 要素を作成し、退避した hタグをすべて追加
+        var divElement = dom.Element.tag('div');
+        for (var h in hElements) {
+          divElement.append(h);
+        }
+
+        // header の属性を div にコピー
+        divElement.attributes.addAll(header.attributes);
+
+        // 親要素の中で header を div に置換
+        var parent = header.parent;
+        if (parent != null) {
+          var index = parent.nodes.indexOf(header);
+          if (index != -1) {
+            parent.nodes[index] = divElement;
+          }
+        }
+      } else {
+        // 子孫にhタグがない場合、自身を削除
+        header.remove();
       }
     }
 
@@ -277,13 +322,23 @@ class _HomeScreenState extends State<HomeScreen> {
         ? _chatGptApiKeyController.text.trim()
         : _geminiApiKeyController.text.trim();
 
-    final systemPrompt = "Convert the following Markdown text of a webpage into a structured JSON object. "
-        "The JSON should contain: "
-        "1. 'title': The main title of the page. "
-        "2. 'summary': A brief summary of the content. "
-        "3. 'sections': A list of sections, each having 'heading' and 'content' (or key details/lists). "
-        "Output ONLY the raw JSON structure, without any markdown formatting wrappers (like ```json). "
-        "CRITICAL: Do NOT translate the content. Keep all text in the original language.";
+    final systemPrompt = "Convert the following Markdown text of a webpage into a structured JSON object.\n"
+        "The JSON must follow this schema:\n"
+        "{\n"
+        "  \"title\": \"The main title of the page.\",\n"
+        "  \"summary\": \"A brief introductory text or description extracted verbatim from the page. If none exists, leave as empty string.\",\n"
+        "  \"sections\": [\n"
+        "    {\n"
+        "      \"heading\": \"The heading of the section, verbatim.\",\n"
+        "      \"content\": \"The content of the section, verbatim.\"\n"
+        "    }\n"
+        "  ]\n"
+        "}\n\n"
+        "CRITICAL RULES:\n"
+        "1. NO REWRITING: Do not paraphrase, summarize, or alter any text. All values in the JSON (title, summary, heading, content) must be exact verbatim substrings from the input Markdown.\n"
+        "2. NO TRANSLATION: Do not translate any text. Keep every single field in its original language exactly as it appears in the input. For example, if a section heading is in English but the content is in Japanese, keep the heading in English and the content in Japanese. Do not unify the language.\n"
+        "3. NO HALLUCINATION: Do not add, generate, or infer any text that is not in the original Markdown. If a value (like the title or summary) cannot be found, use an empty string (\"\").\n"
+        "4. OUTPUT FORMAT: Output ONLY the raw JSON structure, without any markdown formatting wrappers (like ```json).";
 
     final prompt = "$systemPrompt\n\nMarkdown Content:\n$markdown";
 
@@ -336,7 +391,7 @@ class _HomeScreenState extends State<HomeScreen> {
         final content = data['candidates'][0]['content']['parts'][0]['text'] as String;
         return content;
       } else if (response.statusCode == 429) {
-        throw GeminiRateLimitException('Gemini API Rate Limit Exceeded (429)');
+        throw GeminiRateLimitException('Gemini API Rate Limit Exceeded (429): ${response.body}');
       } else {
         throw Exception('Gemini API error (Status: ${response.statusCode}): ${response.body}');
       }
